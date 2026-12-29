@@ -50,6 +50,7 @@ class BotApp:
         self.db = db
         self.recommender = TorrentRecommender(db)
         self.settings.torrents_dir.mkdir(parents=True, exist_ok=True)
+        self.settings.covers_dir.mkdir(parents=True, exist_ok=True)
         self._query_cache: OrderedDict[str, str] = OrderedDict()
 
     def _remember_query(self, query: str) -> str:
@@ -186,6 +187,7 @@ class BotApp:
             "• /recomendar — Recomendações baseadas no seu histórico\n"
             "• /historico — Ver seus últimos torrents baixados\n"
             "• /info <code>&lt;id&gt;</code> — Ver detalhes de um torrent\n"
+            "• /capa <code>&lt;id&gt;</code> — Definir capa (envie ou responda a uma foto)\n"
             "• /tag <code>&lt;id&gt; &lt;tags&gt;</code> — Adicionar tags a um torrent\n"
             "• /deletar <code>&lt;id&gt;</code> — Remover torrent do índice\n"
             "• /stats — Ver estatísticas do índice\n"
@@ -378,6 +380,42 @@ class BotApp:
         markup = self._list_keyboard(records, mode="r", offset=0, total=total)
         await update.effective_message.reply_text(text, parse_mode=ParseMode.HTML, reply_markup=markup)
 
+    async def _send_torrent_details(
+        self,
+        message,
+        record: TorrentRecord,
+        *,
+        prefix: str = "",
+    ) -> None:
+        summary = self._format_summary(record, prefix=prefix)
+        markup = self._detail_keyboard(record)
+        has_file_id = bool(record.cover_file_id)
+        has_local_cover = bool(record.cover_path and Path(record.cover_path).is_file())
+
+        if has_file_id or has_local_cover:
+            caption = summary if len(summary) <= 1024 else None
+            if has_file_id:
+                await message.reply_photo(
+                    photo=record.cover_file_id,
+                    caption=caption,
+                    parse_mode=ParseMode.HTML if caption else None,
+                    reply_markup=markup if caption else None,
+                )
+            else:
+                assert record.cover_path is not None
+                with Path(record.cover_path).open("rb") as fh:
+                    await message.reply_photo(
+                        photo=fh,
+                        caption=caption,
+                        parse_mode=ParseMode.HTML if caption else None,
+                        reply_markup=markup if caption else None,
+                    )
+            if caption is None:
+                await message.reply_text(summary, parse_mode=ParseMode.HTML, reply_markup=markup)
+            return
+
+        await message.reply_text(summary, parse_mode=ParseMode.HTML, reply_markup=markup)
+
     async def cmd_info(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_chat_allowed(update) or update.effective_message is None:
             return
@@ -389,11 +427,77 @@ class BotApp:
         if record is None:
             await update.effective_message.reply_text("❌ Torrent não encontrado.")
             return
-        await update.effective_message.reply_text(
-            self._format_summary(record),
-            parse_mode=ParseMode.HTML,
-            reply_markup=self._detail_keyboard(record),
+        await self._send_torrent_details(update.effective_message, record)
+
+    async def _attach_cover_from_message(
+        self,
+        update: Update,
+        torrent_id: int,
+        photo_message,
+    ) -> None:
+        message = update.effective_message
+        if message is None:
+            return
+        record = self.db.get_torrent(torrent_id)
+        if record is None:
+            await message.reply_text("❌ Torrent não encontrado.")
+            return
+        user_id = update.effective_user.id if update.effective_user else None
+        if not self._can_modify(user_id, record):
+            await message.reply_text("⛔ Sem permissão para editar este torrent.")
+            return
+
+        if not getattr(photo_message, "photo", None):
+            await message.reply_text(
+                "❌ Nenhuma foto encontrada. Envie uma foto com legenda <code>/capa &lt;id&gt;</code> "
+                "ou responda a uma foto com <code>/capa &lt;id&gt;</code>.",
+                parse_mode=ParseMode.HTML,
+            )
+            return
+
+        best_photo = photo_message.photo[-1]
+        tg_file = await best_photo.get_file()
+        raw_bytes = bytes(await tg_file.download_as_bytearray())
+        dest = self.settings.covers_dir / f"{record.info_hash}.jpg"
+        dest.write_bytes(raw_bytes)
+
+        updated = self.db.set_cover(
+            torrent_id,
+            cover_file_id=best_photo.file_id,
+            cover_path=str(dest),
         )
+        assert updated is not None
+        await self._send_torrent_details(
+            message,
+            updated,
+            prefix="🖼️ <b>Capa atualizada!</b>",
+        )
+
+    async def cmd_cover(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_chat_allowed(update) or update.effective_message is None:
+            return
+        if not context.args or not context.args[0].isdigit():
+            await update.effective_message.reply_text(
+                "Uso: responda a uma foto com <code>/capa &lt;id&gt;</code> ou envie uma foto com a legenda <code>/capa &lt;id&gt;</code>.",
+                parse_mode=ParseMode.HTML,
+            )
+            return
+        torrent_id = int(context.args[0])
+        target_msg = update.effective_message.reply_to_message or update.effective_message
+        await self._attach_cover_from_message(update, torrent_id, target_msg)
+
+    async def handle_photo_cover(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_chat_allowed(update) or update.effective_message is None:
+            return
+        caption = (update.effective_message.caption or "").strip()
+        match = re.match(r"^/(?:capa|cover)(?:@\w+)?\s+(\d+)\b", caption, re.IGNORECASE)
+        if not match:
+            await update.effective_message.reply_text(
+                "Uso: envie a foto com legenda <code>/capa &lt;id&gt;</code>.",
+                parse_mode=ParseMode.HTML,
+            )
+            return
+        await self._attach_cover_from_message(update, int(match.group(1)), update.effective_message)
 
     async def cmd_tag(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not self._is_chat_allowed(update) or update.effective_message is None:
@@ -440,6 +544,8 @@ class BotApp:
         self.db.delete_torrent(torrent_id)
         if record.torrent_file_path:
             Path(record.torrent_file_path).unlink(missing_ok=True)
+        if record.cover_path:
+            Path(record.cover_path).unlink(missing_ok=True)
         await update.effective_message.reply_text(
             f"🗑️ Torrent <code>#{torrent_id}</code> (<b>{html.escape(record.name)}</b>) removido do índice.",
             parse_mode=ParseMode.HTML,
@@ -603,11 +709,7 @@ class BotApp:
             if record is None or query.message is None:
                 await query.answer("Torrent não encontrado.", show_alert=True)
                 return
-            await query.message.reply_text(
-                self._format_summary(record),
-                parse_mode=ParseMode.HTML,
-                reply_markup=self._detail_keyboard(record),
-            )
+            await self._send_torrent_details(query.message, record)
             return
 
         if action == "m" and len(parts) == 2 and parts[1].isdigit():
@@ -754,6 +856,7 @@ async def _post_init(application: Application) -> None:
         BotCommand("recomendar", "Recomendações baseadas no seu histórico"),
         BotCommand("historico", "Ver seus últimos downloads"),
         BotCommand("info", "Ver detalhes de um torrent pelo ID"),
+        BotCommand("capa", "Definir imagem de capa de um torrent"),
         BotCommand("tag", "Adicionar tags a um torrent"),
         BotCommand("deletar", "Remover torrent do índice"),
         BotCommand("stats", "Ver estatísticas do índice"),
@@ -775,11 +878,18 @@ def build_application(settings: Settings) -> Application:
     application.add_handler(CommandHandler(["recomendar", "recs", "para_voce"], bot_app.cmd_recommend))
     application.add_handler(CommandHandler(["historico", "history"], bot_app.cmd_history))
     application.add_handler(CommandHandler("info", bot_app.cmd_info))
+    application.add_handler(CommandHandler(["capa", "cover"], bot_app.cmd_cover))
     application.add_handler(CommandHandler("tag", bot_app.cmd_tag))
     application.add_handler(CommandHandler(["deletar", "delete"], bot_app.cmd_delete))
     application.add_handler(CommandHandler("stats", bot_app.cmd_stats))
     application.add_handler(CommandHandler(["importar", "import"], bot_app.cmd_import))
 
+    application.add_handler(
+        MessageHandler(
+            filters.PHOTO & filters.CaptionRegex(r"^/(?:capa|cover)\b"),
+            bot_app.handle_photo_cover,
+        )
+    )
     application.add_handler(MessageHandler(filters.Document.ALL, bot_app.handle_torrent_document))
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, bot_app.handle_text_message)

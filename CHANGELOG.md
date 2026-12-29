@@ -12,6 +12,17 @@ O projeto segue o padrão `vMAJOR.MINOR.PATCH` (ex.: `v0.0.1`):
 
 ---
 
+## [v0.4.0] - 2026-12-29
+
+### Adicionado
+- **Suporte a imagens de capa** (`config.py`, `database.py`, `bot.py`):
+  - Novas colunas `cover_file_id` e `cover_path` na tabela `torrents` (com migração automática via `PRAGMA table_info` para bancos existentes) e configuração `COVERS_DIR` (padrão `data/covers`).
+  - Comando `/capa <id>` (alias `/cover <id>`), funcionando tanto respondendo a uma foto quanto enviando a foto com a legenda `/capa <id>`.
+  - Exibição automática da capa nos detalhes (`/info <id>` e botões `#ID`) e limpeza do arquivo de capa ao usar `/deletar <id>`.
+- **Testes**: adicionado `test_attach_cover_and_display_with_photo` em `tests/test_bot_handlers.py`.
+
+---
+
 ## [v0.3.0] - 2026-12-29
 
 ### Adicionado

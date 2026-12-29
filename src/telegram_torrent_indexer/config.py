@@ -27,6 +27,7 @@ class Settings:
     bot_token: str
     db_path: Path = Path("data/torrents.db")
     torrents_dir: Path = Path("data/torrents")
+    covers_dir: Path = Path("data/covers")
     admin_ids: set[int] = field(default_factory=set)
     allowed_chat_ids: set[int] = field(default_factory=set)
     page_size: int = 5
@@ -46,6 +47,7 @@ class Settings:
 
         db_path = Path(os.getenv("DB_PATH", "data/torrents.db"))
         torrents_dir = Path(os.getenv("TORRENTS_DIR", "data/torrents"))
+        covers_dir = Path(os.getenv("COVERS_DIR", "data/covers"))
         admin_ids = _parse_int_set(os.getenv("ADMIN_IDS"))
         allowed_chat_ids = _parse_int_set(os.getenv("ALLOWED_CHAT_IDS"))
         page_size = max(1, min(10, int(os.getenv("PAGE_SIZE", "5"))))
@@ -55,6 +57,7 @@ class Settings:
             bot_token=bot_token,
             db_path=db_path,
             torrents_dir=torrents_dir,
+            covers_dir=covers_dir,
             admin_ids=admin_ids,
             allowed_chat_ids=allowed_chat_ids,
             page_size=page_size,

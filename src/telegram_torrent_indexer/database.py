@@ -33,6 +33,8 @@ class TorrentRecord:
     magnet_link: str
     torrent_file_path: str | None
     telegram_file_id: str | None
+    cover_file_id: str | None
+    cover_path: str | None
     tags: list[str]
     indexed_by_user_id: int | None
     indexed_by_username: str | None
@@ -120,6 +122,8 @@ def _row_to_record(row: sqlite3.Row) -> TorrentRecord:
         magnet_link=row["magnet_link"],
         torrent_file_path=row["torrent_file_path"],
         telegram_file_id=row["telegram_file_id"],
+        cover_file_id=row["cover_file_id"],
+        cover_path=row["cover_path"],
         tags=tags,
         indexed_by_user_id=row["indexed_by_user_id"],
         indexed_by_username=row["indexed_by_username"],
@@ -163,6 +167,8 @@ class TorrentDatabase:
                     magnet_link TEXT NOT NULL,
                     torrent_file_path TEXT,
                     telegram_file_id TEXT,
+                    cover_file_id TEXT,
+                    cover_path TEXT,
                     tags TEXT NOT NULL DEFAULT '',
                     indexed_by_user_id INTEGER,
                     indexed_by_username TEXT,
@@ -214,6 +220,14 @@ class TorrentDatabase:
                     ON user_downloads (torrent_id);
                 """
             )
+            existing_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(torrents)").fetchall()
+            }
+            if "cover_file_id" not in existing_cols:
+                conn.execute("ALTER TABLE torrents ADD COLUMN cover_file_id TEXT")
+            if "cover_path" not in existing_cols:
+                conn.execute("ALTER TABLE torrents ADD COLUMN cover_path TEXT")
 
     def upsert_torrent(
         self,
@@ -438,6 +452,30 @@ class TorrentDatabase:
             existing = {t for t in (row["tags"] or "").split(",") if t}
             merged = ",".join(sorted(existing | cleaned))
             conn.execute("UPDATE torrents SET tags = ? WHERE id = ?", (merged, torrent_id))
+            updated = conn.execute("SELECT * FROM torrents WHERE id = ?", (torrent_id,)).fetchone()
+        return _row_to_record(updated) if updated is not None else None
+
+    def set_cover(
+        self,
+        torrent_id: int,
+        *,
+        cover_file_id: str | None = None,
+        cover_path: str | None = None,
+    ) -> TorrentRecord | None:
+        """Attach or update a cover image for an existing torrent."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT id FROM torrents WHERE id = ?", (torrent_id,)).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                """
+                UPDATE torrents
+                SET cover_file_id = COALESCE(?, cover_file_id),
+                    cover_path = COALESCE(?, cover_path)
+                WHERE id = ?
+                """,
+                (cover_file_id, cover_path, torrent_id),
+            )
             updated = conn.execute("SELECT * FROM torrents WHERE id = ?", (torrent_id,)).fetchone()
         return _row_to_record(updated) if updated is not None else None
 

@@ -74,6 +74,7 @@ Copie `.env.example` para `.env` e ajuste conforme necessário:
 | `BOT_TOKEN` | *(obrigatório)* | Token do bot gerado pelo `@BotFather` |
 | `DB_PATH` | `data/torrents.db` | Caminho do banco SQLite |
 | `TORRENTS_DIR` | `data/torrents` | Pasta onde os arquivos `.torrent` são salvos |
+| `COVERS_DIR` | `data/covers` | Pasta onde as imagens de capa são salvas |
 | `ADMIN_IDS` | *(vazio)* | IDs numéricos de usuários administradores separados por vírgula |
 | `ALLOWED_CHAT_IDS` | *(vazio)* | IDs de chats/grupos/canais permitidos separados por vírgula (vazio = todos) |
 | `PAGE_SIZE` | `5` | Quantidade de resultados por página (1 a 10) |
@@ -92,7 +93,8 @@ Copie `.env.example` para `.env` e ajuste conforme necessário:
 | `/recentes` | Lista os últimos torrents indexados (alias: `/recent`) |
 | `/recomendar` | Recomendações personalizadas baseadas no seu histórico (aliases: `/recs`, `/para_voce`) |
 | `/historico` | Lista seus últimos torrents baixados (alias: `/history`) |
-| `/info <id>` | Mostra detalhes completos de um torrent pelo ID |
+| `/info <id>` | Mostra detalhes completos de um torrent pelo ID (com capa, se cadastrada) |
+| `/capa <id>` | Define imagem de capa (responda a uma foto ou envie foto com legenda `/capa <id>`) |
 | `/tag <id> <tags>` | Adiciona uma ou mais tags ao torrent (ex.: `/tag 12 linux iso`) |
 | `/deletar <id>` | Remove o torrent do banco e apaga o `.torrent` local (alias: `/delete`) |
 | `/stats` | Exibe total de torrents, arquivos e tamanho total indexado |

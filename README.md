@@ -6,6 +6,18 @@ Bot de Telegram em Python para indexação, organização por tags, busca full-t
 
 ---
 
+## Screenshots
+
+| Indexação e Capa (`/capa`) | Busca com Fallback Fuzzy (`/buscar`) |
+|---|---|
+| ![Indexação e Capa](./docs/screenshots/01-indexacao-e-capa.png) | ![Busca Fuzzy](./docs/screenshots/02-busca-fuzzy.png) |
+
+| Recomendações Personalizadas (`/recomendar`) |
+|---|
+| ![Recomendações](./docs/screenshots/03-recomendacoes.png) |
+
+---
+
 ## Como funciona
 
 O bot combina um **parser Bencode em Python puro**, um **índice SQLite com FTS5** e a biblioteca **`python-telegram-bot` (v22+ assíncrona)**:

@@ -1,6 +1,6 @@
 [project]
 name = "telegram-torrent-indexer"
-version = "0.2.0"
+version = "0.3.0"
 description = "Bot de Telegram em Python para indexação, busca FTS5 e recomendação de arquivos torrent"
 license = "GPL-3.0-or-later"
 authors = [

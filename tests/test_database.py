@@ -96,3 +96,29 @@ def test_tags_delete_and_stats(tmp_path: Path) -> None:
     assert deleted is not None
     assert db.get_torrent(rec.id) is None
     assert db.get_stats().total_torrents == 0
+
+
+def test_fuzzy_search_fallback(tmp_path: Path) -> None:
+    db = TorrentDatabase(tmp_path / "torrents.db")
+    rec_ubu, _ = db.upsert_torrent(
+        _make_metadata("d" * 40, "Ubuntu 24.04 Desktop", comment="Distribuição Linux"),
+        tags=["linux", "ubuntu"],
+    )
+    db.upsert_torrent(
+        _make_metadata("e" * 40, "Blender 4.2 LTS"),
+        tags=["3d", "modelagem"],
+    )
+
+    # Typos that FTS5 alone does not match
+    res1, total1 = db.search("ubnutu desktpo")
+    assert total1 >= 1
+    assert res1[0].id == rec_ubu.id
+
+    res2, total2 = db.search("blnder")
+    assert total2 == 1
+    assert res2[0].name == "Blender 4.2 LTS"
+
+    # Unrelated gibberish should return empty
+    res3, total3 = db.search("xyzqwerty")
+    assert total3 == 0
+    assert res3 == []

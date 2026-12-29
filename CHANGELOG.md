@@ -12,6 +12,16 @@ O projeto segue o padrão `vMAJOR.MINOR.PATCH` (ex.: `v0.0.1`):
 
 ---
 
+## [v0.3.0] - 2026-12-29
+
+### Adicionado
+- **Busca Fuzzy (tolerância a erros de digitação)** (`src/telegram_torrent_indexer/database.py`):
+  - Adicionado fallback automático `_fuzzy_search` com `difflib.SequenceMatcher` quando a busca FTS5 retorna 0 resultados.
+  - Comparação normalizada (sem acentos, *case-insensitive*) com pesos maiores para nome (`1.15`) e tags (`1.10`) em relação a comentários/arquivos (`0.95`).
+- **Testes**: adicionado `test_fuzzy_search_fallback` em `tests/test_database.py`.
+
+---
+
 ## [v0.2.0] - 2026-12-29
 
 ### Adicionado

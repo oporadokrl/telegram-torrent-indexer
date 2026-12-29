@@ -22,10 +22,11 @@ O bot combina um **parser Bencode em Python puro**, um **índice SQLite com FTS5
    - Os metadados e o `telegram_file_id` são gravados no SQLite (`DB_PATH`) pelo `TorrentDatabase.upsert_torrent`.
    - Se o `info_hash` já existir no banco, o bot **não duplica** o registro: ele atualiza metadados faltantes e mescla as novas tags com as existentes.
 
-3. **Busca Full-Text (SQLite FTS5)**:
+3. **Busca Full-Text (SQLite FTS5) + Fallback Fuzzy**:
    - A tabela virtual `torrents_fts` é mantida sincronizada automaticamente por triggers (`INSERT`, `UPDATE`, `DELETE`) usando o tokenizador `unicode61 remove_diacritics 2`.
    - Isso permite buscar por **nome**, **caminhos dos arquivos internos**, **comentário** e **tags**, ignorando acentos (ex.: `colecao` encontra `Coleção`) e aceitando prefixos (ex.: `ubunt` encontra `Ubuntu`).
    - Os resultados são ordenados por relevância (`bm25`) com pesos maiores para nome (`10.0`) e tags (`5.0`).
+   - Quando o FTS5 não encontra resultados (por exemplo, por erro de digitação como `ubnutu desktpo` ou `blnder`), entra automaticamente o **fallback fuzzy** (`_fuzzy_search` com `difflib.SequenceMatcher`), comparando tokens normalizados com pesos maiores para nome e tags.
 
 4. **Navegação Interativa e Modo Inline**:
    - As listas de busca e `/recentes` exibem botões `#ID` e navegação `⬅️ Anterior` / `Próxima ➡️`.

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import sqlite3
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,6 +55,49 @@ def _build_fts_query(raw_query: str) -> str:
     if not tokens:
         return ""
     return " ".join(f'"{token}"*' for token in tokens[:12])
+
+
+def _normalize_for_fuzzy(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower()
+
+
+def _fuzzy_score_row(q_tokens: list[str], row: sqlite3.Row) -> float:
+    """Compute a fuzzy match score in [0, 1+] for query tokens against a torrent row."""
+    name_tokens = _TOKEN_RE.findall(_normalize_for_fuzzy(row["name"] or ""))
+    tag_tokens = _TOKEN_RE.findall(_normalize_for_fuzzy(row["tags"] or ""))
+    other_tokens = _TOKEN_RE.findall(
+        _normalize_for_fuzzy(f"{row['comment'] or ''} {(row['files_text'] or '')[:500]}")
+    )
+
+    weighted_pools: list[tuple[list[str], float]] = [
+        (name_tokens, 1.15),
+        (tag_tokens, 1.10),
+        (other_tokens, 0.95),
+    ]
+
+    best_per_q: list[float] = []
+    for q_tok in q_tokens:
+        best = 0.0
+        for pool, weight in weighted_pools:
+            for c_tok in pool:
+                if abs(len(q_tok) - len(c_tok)) > max(3, len(q_tok)):
+                    continue
+                if c_tok.startswith(q_tok):
+                    sim = 0.95
+                else:
+                    sim = difflib.SequenceMatcher(None, q_tok, c_tok).ratio()
+                score = sim * weight
+                if score > best:
+                    best = score
+        best_per_q.append(best)
+
+    if not best_per_q:
+        return 0.0
+    if min(best_per_q) < 0.45:
+        return 0.0
+    avg = sum(best_per_q) / len(best_per_q)
+    return avg if avg >= 0.58 else 0.0
 
 
 def _row_to_record(row: sqlite3.Row) -> TorrentRecord:
@@ -309,7 +354,10 @@ class TorrentDatabase:
         return _row_to_record(row) if row is not None else None
 
     def search(self, query: str, limit: int = 5, offset: int = 0) -> tuple[list[TorrentRecord], int]:
-        """Search torrents using FTS5 full-text search. Returns (records, total_count)."""
+        """Search torrents using FTS5 full-text search with fuzzy fallback.
+
+        Returns (records, total_count).
+        """
         fts_query = _build_fts_query(query)
         if not fts_query:
             return self.list_recent(limit=limit, offset=offset)
@@ -320,19 +368,48 @@ class TorrentDatabase:
                 (fts_query,),
             ).fetchone()[0]
 
-            rows = conn.execute(
-                """
-                SELECT t.*
-                FROM torrents_fts f
-                JOIN torrents t ON t.id = f.rowid
-                WHERE torrents_fts MATCH ?
-                ORDER BY bm25(torrents_fts, 10.0, 3.0, 5.0, 1.0), t.id DESC
-                LIMIT ? OFFSET ?
-                """,
-                (fts_query, limit, offset),
-            ).fetchall()
+            if total > 0:
+                rows = conn.execute(
+                    """
+                    SELECT t.*
+                    FROM torrents_fts f
+                    JOIN torrents t ON t.id = f.rowid
+                    WHERE torrents_fts MATCH ?
+                    ORDER BY bm25(torrents_fts, 10.0, 3.0, 5.0, 1.0), t.id DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (fts_query, limit, offset),
+                ).fetchall()
+                return [_row_to_record(row) for row in rows], int(total)
 
-        return [_row_to_record(row) for row in rows], int(total)
+            return self._fuzzy_search(conn, query, limit=limit, offset=offset)
+
+    @staticmethod
+    def _fuzzy_search(
+        conn: sqlite3.Connection,
+        query: str,
+        *,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[TorrentRecord], int]:
+        q_tokens = _TOKEN_RE.findall(_normalize_for_fuzzy(query))[:8]
+        if not q_tokens:
+            return [], 0
+
+        rows = conn.execute(
+            "SELECT * FROM torrents ORDER BY id DESC LIMIT 2000"
+        ).fetchall()
+
+        scored: list[tuple[float, int, sqlite3.Row]] = []
+        for row in rows:
+            score = _fuzzy_score_row(q_tokens, row)
+            if score > 0.0:
+                scored.append((score, int(row["id"]), row))
+
+        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        total = len(scored)
+        page = [_row_to_record(item[2]) for item in scored[offset : offset + limit]]
+        return page, total
 
     def list_recent(self, limit: int = 5, offset: int = 0) -> tuple[list[TorrentRecord], int]:
         """List most recently indexed torrents with pagination."""
